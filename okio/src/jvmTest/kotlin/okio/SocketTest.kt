@@ -294,23 +294,29 @@ class SocketTest(val factory: Factory = Factory.Default) {
   private fun createSocketPairThatThrowsOnClose(e: Throwable): Array<Socket> {
     val localhost = InetAddress.getByName("localhost")
 
-    val serverSocket = ServerSocket()
-    serverSocket.bind(InetSocketAddress(localhost, 0))
+    ServerSocket().use { serverSocket ->
+      serverSocket.bind(InetSocketAddress(localhost, 0))
 
-    val socketBFuture = CompletableFuture<java.net.Socket>()
-    thread(name = "createSocketPair") {
-      socketBFuture.complete(serverSocket.accept())
-    }
-
-    val socketA = object : java.net.Socket() {
-      override fun close() {
-        throw e
+      val socketBFuture = CompletableFuture<java.net.Socket>()
+      val acceptThread = thread(name = "createSocketPair") {
+        try {
+          socketBFuture.complete(serverSocket.accept())
+        } catch (t: Throwable) {
+          socketBFuture.completeExceptionally(t)
+        }
       }
-    }
-    socketA.connect(InetSocketAddress(localhost, serverSocket.localPort))
 
-    val socketB = socketBFuture.get()
-    return arrayOf(socketA.asOkioSocket(), socketB.asOkioSocket())
+      val socketA = object : java.net.Socket() {
+        override fun close() {
+          throw e
+        }
+      }
+      socketA.connect(InetSocketAddress(localhost, serverSocket.localPort))
+
+      val socketB = socketBFuture.get()
+      acceptThread.join()
+      return arrayOf(socketA.asOkioSocket(), socketB.asOkioSocket())
+    }
   }
 
   @Suppress("ktlint:trailing-comma-on-declaration-site")
@@ -320,19 +326,25 @@ class SocketTest(val factory: Factory = Factory.Default) {
       override fun createSocketPair(): Array<Socket> {
         val localhost = InetAddress.getByName("localhost")
 
-        val serverSocket = ServerSocket()
-        serverSocket.bind(InetSocketAddress(localhost, 0))
+        ServerSocket().use { serverSocket ->
+          serverSocket.bind(InetSocketAddress(localhost, 0))
 
-        val socketBFuture = CompletableFuture<java.net.Socket>()
-        thread(name = "createSocketPair") {
-          socketBFuture.complete(serverSocket.accept())
+          val socketBFuture = CompletableFuture<java.net.Socket>()
+          val acceptThread = thread(name = "createSocketPair") {
+            try {
+              socketBFuture.complete(serverSocket.accept())
+            } catch (t: Throwable) {
+              socketBFuture.completeExceptionally(t)
+            }
+          }
+
+          val socketA = SocketFactory.getDefault().createSocket()
+          socketA.connect(InetSocketAddress(localhost, serverSocket.localPort))
+
+          val socketB = socketBFuture.get()
+          acceptThread.join()
+          return arrayOf(socketA.asOkioSocket(), socketB.asOkioSocket())
         }
-
-        val socketA = SocketFactory.getDefault().createSocket()
-        socketA.connect(InetSocketAddress(localhost, serverSocket.localPort))
-
-        val socketB = socketBFuture.get()
-        return arrayOf(socketA.asOkioSocket(), socketB.asOkioSocket())
       }
     },
 

@@ -17,6 +17,7 @@ package okio
 
 import app.cash.burst.TestFunction
 import app.cash.burst.TestInterceptor
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.ScheduledExecutorService
@@ -40,14 +41,42 @@ class TestExecutor(
     executorService.schedule(command, delay.inWholeNanoseconds, TimeUnit.NANOSECONDS)
 
   override fun intercept(testFunction: TestFunction) {
-    executorService = when {
-      isLoom -> Executors.newScheduledThreadPool(corePoolSize, newVirtualThreadFactory())
-      else -> Executors.newScheduledThreadPool(corePoolSize)
+    val createdThreads = CopyOnWriteArrayList<Thread>()
+    val delegateFactory = when {
+      isLoom -> newVirtualThreadFactory()
+      else -> Executors.defaultThreadFactory()
     }
+    val trackingFactory = ThreadFactory { runnable ->
+      delegateFactory.newThread(runnable).also { createdThreads += it }
+    }
+    executorService = Executors.newScheduledThreadPool(corePoolSize, trackingFactory)
+    var testFailed = false
     try {
       testFunction()
+    } catch (t: Throwable) {
+      testFailed = true
+      throw t
     } finally {
-      executorService.shutdown()
+      if (testFailed) {
+        executorService.shutdownNow()
+        executorService.awaitTermination(5, TimeUnit.SECONDS)
+        for (thread in createdThreads) {
+          thread.join(1_000)
+        }
+      } else {
+        executorService.shutdown()
+        check(executorService.awaitTermination(30, TimeUnit.SECONDS)) {
+          "TestExecutor timed out waiting for tasks to terminate"
+        }
+        // ScheduledThreadPoolExecutor transitions to TERMINATED before its worker threads finish
+        // exiting Thread.run(); join them so no worker thread outlives the test.
+        for (thread in createdThreads) {
+          thread.join(5_000)
+          check(!thread.isAlive) {
+            "TestExecutor timed out waiting for worker thread ${thread.name} to exit"
+          }
+        }
+      }
     }
   }
 

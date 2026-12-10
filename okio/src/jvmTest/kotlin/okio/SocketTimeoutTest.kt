@@ -101,7 +101,7 @@ class SocketTimeoutTest {
         override fun run() {
           var socket: Socket? = null
           try {
-            socket = serverSocket.accept()
+            socket = serverSocket.use { it.accept() }
             socket.sendBufferSize = SOCKET_BUFFER_SIZE
             writeFully(socket.getOutputStream(), readableByteCount)
             readFully(socket.getInputStream(), writableByteCount)
