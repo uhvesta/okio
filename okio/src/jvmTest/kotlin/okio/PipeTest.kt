@@ -150,7 +150,7 @@ class PipeTest {
     val pipe = Pipe(3L)
     val position = AtomicInteger()
 
-    executorService.submit {
+    val readerFuture = executorService.submit {
       val buffer = Buffer()
       Thread.sleep(1000L)
       position.set(1)
@@ -172,6 +172,7 @@ class PipeTest {
 
     pipe.sink.write(Buffer().writeUtf8("abcdefghijkl"), 12)
     assertEquals(3, position.get())
+    readerFuture.get()
   }
 
   @Test
@@ -314,7 +315,7 @@ class PipeTest {
     val pipe = Pipe(100L)
     val position = AtomicInteger()
 
-    executorService.submit {
+    val writerFuture = executorService.submit {
       Thread.sleep(1000L)
       position.set(1)
       pipe.sink.write(Buffer().writeUtf8("abc"), 3)
@@ -345,6 +346,7 @@ class PipeTest {
     assertEquals(3, pipe.source.read(readBuffer, Long.MAX_VALUE))
     assertEquals("jkl", readBuffer.readUtf8())
     assertEquals(4, position.get())
+    writerFuture.get()
   }
 
   /** Returns the nanotime in milliseconds as a double for measuring timeouts. */

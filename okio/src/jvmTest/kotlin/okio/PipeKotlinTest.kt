@@ -818,19 +818,27 @@ class PipeKotlinTest {
 
   /** Writes on this sink never complete. They can only time out. */
   class TimeoutWritingSink : Sink {
+    private var timedOut = false
+
     val timeout = object : AsyncTimeout() {
       override fun timedOut() {
         synchronized(this@TimeoutWritingSink) {
+          timedOut = true
           (this@TimeoutWritingSink as Object).notifyAll()
         }
       }
     }
 
     override fun write(source: Buffer, byteCount: Long) {
+      synchronized(this) {
+        timedOut = false
+      }
       timeout.enter()
       try {
         synchronized(this) {
-          (this as Object).wait()
+          while (!timedOut) {
+            (this as Object).wait()
+          }
         }
       } finally {
         timeout.exit()
@@ -847,9 +855,12 @@ class PipeKotlinTest {
 
   /** Flushes on this sink never complete. They can only time out. */
   class TimeoutFlushingSink : Sink {
+    private var timedOut = false
+
     val timeout = object : AsyncTimeout() {
       override fun timedOut() {
         synchronized(this@TimeoutFlushingSink) {
+          timedOut = true
           (this@TimeoutFlushingSink as Object).notifyAll()
         }
       }
@@ -858,10 +869,15 @@ class PipeKotlinTest {
     override fun write(source: Buffer, byteCount: Long) = source.skip(byteCount)
 
     override fun flush() {
+      synchronized(this) {
+        timedOut = false
+      }
       timeout.enter()
       try {
         synchronized(this) {
-          (this as Object).wait()
+          while (!timedOut) {
+            (this as Object).wait()
+          }
         }
       } finally {
         timeout.exit()
@@ -875,9 +891,12 @@ class PipeKotlinTest {
 
   /** Closes on this sink never complete. They can only time out. */
   class TimeoutClosingSink : Sink {
+    private var timedOut = false
+
     val timeout = object : AsyncTimeout() {
       override fun timedOut() {
         synchronized(this@TimeoutClosingSink) {
+          timedOut = true
           (this@TimeoutClosingSink as Object).notifyAll()
         }
       }
@@ -888,10 +907,15 @@ class PipeKotlinTest {
     override fun flush() = Unit
 
     override fun close() {
+      synchronized(this) {
+        timedOut = false
+      }
       timeout.enter()
       try {
         synchronized(this) {
-          (this as Object).wait()
+          while (!timedOut) {
+            (this as Object).wait()
+          }
         }
       } finally {
         timeout.exit()
