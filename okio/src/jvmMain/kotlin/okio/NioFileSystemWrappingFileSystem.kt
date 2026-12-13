@@ -140,15 +140,16 @@ internal class NioFileSystemWrappingFileSystem(private val nioFileSystem: NioFil
   }
 
   override fun createDirectory(dir: Path, mustCreate: Boolean) {
-    val alreadyExist = metadataOrNull(dir)?.isDirectory == true
-    if (alreadyExist && mustCreate) {
-      throw IOException("$dir already exists.")
-    }
-
     try {
       dir.resolve().createDirectory()
     } catch (e: IOException) {
-      if (alreadyExist) return
+      if (metadataOrNull(dir)?.isDirectory == true) {
+        if (mustCreate) {
+          throw IOException("$dir already exists.", e)
+        } else {
+          return
+        }
+      }
       throw IOException("failed to create directory: $dir", e)
     }
   }

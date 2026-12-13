@@ -76,7 +76,35 @@ class NioJimFileSystemWrappingFileSystemTest : AbstractFileSystemTest(
   allowAtomicMoveFromFileToDirectory = true,
   temporaryDirectory = FileSystem.SYSTEM_TEMPORARY_DIRECTORY,
   closeBehavior = CloseBehavior.Closes,
-)
+) {
+  @Test fun concurrentCreateDirectoryIdempotent() {
+    val target = base / "concurrent-dir"
+    var failure1: Throwable? = null
+    var failure2: Throwable? = null
+    val t1 = Thread {
+      try {
+        fileSystem.createDirectory(target, mustCreate = false)
+      } catch (t: Throwable) {
+        failure1 = t
+      }
+    }
+    val t2 = Thread {
+      try {
+        fileSystem.createDirectory(target, mustCreate = false)
+      } catch (t: Throwable) {
+        failure2 = t
+      }
+    }
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+
+    failure1?.let { throw it }
+    failure2?.let { throw it }
+    assertEquals(true, fileSystem.metadataOrNull(target)?.isDirectory)
+  }
+}
 
 class NioDefaultFileSystemWrappingFileSystemTest : AbstractFileSystemTest(
   clock = Clock.System,
