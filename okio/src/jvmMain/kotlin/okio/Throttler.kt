@@ -59,18 +59,20 @@ class Throttler internal constructor(
   @JvmOverloads
   fun bytesPerSecond(
     bytesPerSecond: Long,
-    waitByteCount: Long = this.waitByteCount,
-    maxByteCount: Long = this.maxByteCount,
+    waitByteCount: Long = Long.MIN_VALUE,
+    maxByteCount: Long = Long.MIN_VALUE,
   ) {
     lock.withLock {
+      val resolvedWaitByteCount = if (waitByteCount == Long.MIN_VALUE) this.waitByteCount else waitByteCount
+      val resolvedMaxByteCount = if (maxByteCount == Long.MIN_VALUE) this.maxByteCount else maxByteCount
       require(bytesPerSecond >= 0)
-      require(waitByteCount > 0)
-      require(maxByteCount >= waitByteCount)
+      require(resolvedWaitByteCount > 0)
+      require(resolvedMaxByteCount >= resolvedWaitByteCount)
 
       this.allocatedUntil = getCurrentNanoTime()
       this.bytesPerSecond = bytesPerSecond
-      this.waitByteCount = waitByteCount
-      this.maxByteCount = maxByteCount
+      this.waitByteCount = resolvedWaitByteCount
+      this.maxByteCount = resolvedMaxByteCount
       condition.signalAll()
     }
   }
