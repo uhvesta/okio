@@ -18,6 +18,7 @@ package okio
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.Random
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.TimeUnit
 import okio.ByteString.Companion.of
@@ -63,9 +64,8 @@ class AsyncTimeoutTest {
   @Test
   fun singleInstanceTimedOut() {
     a.enter()
-    Thread.sleep(500)
+    awaitTimedOut(a)
     assertTrue(a.exit())
-    assertTimedOut(a)
   }
 
   @Test
@@ -83,12 +83,11 @@ class AsyncTimeoutTest {
     b.enter()
     c.enter()
     d.enter()
-    Thread.sleep(1250)
+    awaitTimedOut(a, b, c, d)
     assertTrue(a.exit())
     assertTrue(b.exit())
     assertTrue(c.exit())
     assertTrue(d.exit())
-    assertTimedOut(a, b, c, d)
   }
 
   @Test
@@ -97,12 +96,11 @@ class AsyncTimeoutTest {
     c.enter()
     b.enter()
     a.enter()
-    Thread.sleep(1250)
+    awaitTimedOut(a, b, c, d)
     assertTrue(d.exit())
     assertTrue(c.exit())
     assertTrue(b.exit())
     assertTrue(a.exit())
-    assertTimedOut(a, b, c, d)
   }
 
   @Test
@@ -165,9 +163,8 @@ class AsyncTimeoutTest {
     val timeout = RecordingAsyncTimeout()
     timeout.deadline(250, TimeUnit.MILLISECONDS)
     timeout.enter()
-    Thread.sleep(500)
+    awaitTimedOut(timeout)
     assertTrue(timeout.exit())
-    assertTimedOut(timeout)
   }
 
   @Test
@@ -176,9 +173,8 @@ class AsyncTimeoutTest {
     timeout.deadline(250, TimeUnit.MILLISECONDS)
     timeout.timeout(750, TimeUnit.MILLISECONDS)
     timeout.enter()
-    Thread.sleep(500)
+    awaitTimedOut(timeout)
     assertTrue(timeout.exit())
-    assertTimedOut(timeout)
   }
 
   @Test
@@ -187,9 +183,8 @@ class AsyncTimeoutTest {
     timeout.timeout(250, TimeUnit.MILLISECONDS)
     timeout.deadline(750, TimeUnit.MILLISECONDS)
     timeout.enter()
-    Thread.sleep(500)
+    awaitTimedOut(timeout)
     assertTrue(timeout.exit())
-    assertTimedOut(timeout)
   }
 
   @Test
@@ -198,9 +193,8 @@ class AsyncTimeoutTest {
     timeout.deadline(500, TimeUnit.MILLISECONDS)
     Thread.sleep(500)
     timeout.enter()
-    Thread.sleep(250)
+    awaitTimedOut(timeout)
     assertTrue(timeout.exit())
-    assertTimedOut(timeout)
   }
 
   @Test
@@ -208,20 +202,19 @@ class AsyncTimeoutTest {
     val timeout = RecordingAsyncTimeout()
     timeout.deadlineNanoTime(System.nanoTime() - 1)
     timeout.enter()
-    Thread.sleep(250)
+    awaitTimedOut(timeout)
     assertTrue(timeout.exit())
-    assertTimedOut(timeout)
   }
 
   @Test
   fun wrappedSinkTimesOut() {
+    val timedOutLatch = CountDownLatch(1)
     val sink: Sink = object : ForwardingSink(Buffer()) {
       override fun write(source: Buffer, byteCount: Long) {
-        Thread.sleep(500)
+        assertTrue(timedOutLatch.await(10, TimeUnit.SECONDS))
       }
     }
-    val timeout = AsyncTimeout()
-    timeout.timeout(250, TimeUnit.MILLISECONDS)
+    val timeout = newLatchTimeout(timedOutLatch)
     val timeoutSink = timeout.sink(sink)
     val data = Buffer().writeUtf8("a")
     try {
@@ -233,13 +226,13 @@ class AsyncTimeoutTest {
 
   @Test
   fun wrappedSinkFlushTimesOut() {
+    val timedOutLatch = CountDownLatch(1)
     val sink: Sink = object : ForwardingSink(Buffer()) {
       override fun flush() {
-        Thread.sleep(500)
+        assertTrue(timedOutLatch.await(10, TimeUnit.SECONDS))
       }
     }
-    val timeout = AsyncTimeout()
-    timeout.timeout(250, TimeUnit.MILLISECONDS)
+    val timeout = newLatchTimeout(timedOutLatch)
     val timeoutSink = timeout.sink(sink)
     try {
       timeoutSink.flush()
@@ -250,13 +243,13 @@ class AsyncTimeoutTest {
 
   @Test
   fun wrappedSinkCloseTimesOut() {
+    val timedOutLatch = CountDownLatch(1)
     val sink: Sink = object : ForwardingSink(Buffer()) {
       override fun close() {
-        Thread.sleep(500)
+        assertTrue(timedOutLatch.await(10, TimeUnit.SECONDS))
       }
     }
-    val timeout = AsyncTimeout()
-    timeout.timeout(250, TimeUnit.MILLISECONDS)
+    val timeout = newLatchTimeout(timedOutLatch)
     val timeoutSink = timeout.sink(sink)
     try {
       timeoutSink.close()
@@ -267,14 +260,14 @@ class AsyncTimeoutTest {
 
   @Test
   fun wrappedSourceTimesOut() {
+    val timedOutLatch = CountDownLatch(1)
     val source: Source = object : ForwardingSource(Buffer()) {
       override fun read(sink: Buffer, byteCount: Long): Long {
-        Thread.sleep(500)
+        assertTrue(timedOutLatch.await(10, TimeUnit.SECONDS))
         return -1
       }
     }
-    val timeout = AsyncTimeout()
-    timeout.timeout(250, TimeUnit.MILLISECONDS)
+    val timeout = newLatchTimeout(timedOutLatch)
     val timeoutSource = timeout.source(source)
     try {
       timeoutSource.read(Buffer(), 0)
@@ -285,13 +278,13 @@ class AsyncTimeoutTest {
 
   @Test
   fun wrappedSourceCloseTimesOut() {
+    val timedOutLatch = CountDownLatch(1)
     val source: Source = object : ForwardingSource(Buffer()) {
       override fun close() {
-        Thread.sleep(500)
+        assertTrue(timedOutLatch.await(10, TimeUnit.SECONDS))
       }
     }
-    val timeout = AsyncTimeout()
-    timeout.timeout(250, TimeUnit.MILLISECONDS)
+    val timeout = newLatchTimeout(timedOutLatch)
     val timeoutSource = timeout.source(source)
     try {
       timeoutSource.close()
@@ -302,14 +295,14 @@ class AsyncTimeoutTest {
 
   @Test
   fun wrappedThrowsWithTimeout() {
+    val timedOutLatch = CountDownLatch(1)
     val sink: Sink = object : ForwardingSink(Buffer()) {
       override fun write(source: Buffer, byteCount: Long) {
-        Thread.sleep(500)
+        assertTrue(timedOutLatch.await(10, TimeUnit.SECONDS))
         throw IOException("exception and timeout")
       }
     }
-    val timeout = AsyncTimeout()
-    timeout.timeout(250, TimeUnit.MILLISECONDS)
+    val timeout = newLatchTimeout(timedOutLatch)
     val timeoutSink = timeout.sink(sink)
     val data = Buffer().writeUtf8("a")
     try {
@@ -404,12 +397,11 @@ class AsyncTimeoutTest {
     val timeout = RecordingAsyncTimeout()
     timeout.timeout(250, TimeUnit.MILLISECONDS)
     timeout.enter()
-    Thread.sleep(500)
+    awaitTimedOut(timeout)
     timeout.cancel()
 
     // Call timed out because the cancel was too late.
     assertTrue(timeout.exit())
-    assertTimedOut(timeout)
   }
 
   @Test
@@ -417,13 +409,12 @@ class AsyncTimeoutTest {
     val timeout = RecordingAsyncTimeout()
     timeout.timeout(250, TimeUnit.MILLISECONDS)
     timeout.enter()
-    Thread.sleep(500)
+    awaitTimedOut(timeout)
     timeout.cancel()
     timeout.cancel()
 
     // Call timed out because both cancels were too late.
     assertTrue(timeout.exit())
-    assertTimedOut(timeout)
   }
 
   @Test
@@ -446,11 +437,10 @@ class AsyncTimeoutTest {
     timeout.timeout(250, TimeUnit.MILLISECONDS)
     timeout.cancel()
     timeout.enter()
-    Thread.sleep(500)
+    awaitTimedOut(timeout)
 
     // Call timed out because the cancel was too early.
     assertTrue(timeout.exit())
-    assertTimedOut(timeout)
   }
 
   @Test
@@ -481,15 +471,34 @@ class AsyncTimeoutTest {
 
     // Second call does time out because it isn't canceled a second time.
     timeout.enter()
-    Thread.sleep(500)
+    awaitTimedOut(timeout)
     assertTrue(timeout.exit())
-    assertTimedOut(timeout)
   }
 
   /** Asserts which timeouts fired, and in which order.  */
   private fun assertTimedOut(vararg expected: Timeout) {
     assertEquals(expected.toList(), timedOut.toList())
     timedOut.clear()
+  }
+
+  /** Awaits the watchdog firing [expected] timeouts in order, and verifies none remain. */
+  private fun awaitTimedOut(vararg expected: Timeout) {
+    val actual = List(expected.size) { index ->
+      timedOut.poll(10, TimeUnit.SECONDS)
+        ?: fail("Timed out waiting for timeout ${index + 1}/${expected.size}: ${expected[index]}")
+    }
+    assertEquals(expected.toList(), actual)
+    assertTrue(timedOut.isEmpty())
+  }
+
+  private fun newLatchTimeout(latch: CountDownLatch): AsyncTimeout {
+    return object : AsyncTimeout() {
+      override fun timedOut() {
+        latch.countDown()
+      }
+    }.apply {
+      timeout(250, TimeUnit.MILLISECONDS)
+    }
   }
 
   internal inner class RecordingAsyncTimeout : AsyncTimeout() {
