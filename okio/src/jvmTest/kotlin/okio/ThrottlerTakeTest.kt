@@ -132,6 +132,37 @@ class ThrottlerTakeTest {
     assertElapsed(1000L)
   }
 
+  @Test fun concurrentBytesPerSecondWithDefaultArgsDoesNotTearOrClobber() {
+    throttler.bytesPerSecond(bytesPerSecond = 1_000L, waitByteCount = 100L, maxByteCount = 200L)
+
+    var failure1: Throwable? = null
+    var failure2: Throwable? = null
+    val t1 = Thread {
+      try {
+        throttler.bytesPerSecond(bytesPerSecond = 2_000L, waitByteCount = 10L, maxByteCount = 50L)
+      } catch (t: Throwable) {
+        failure1 = t
+      }
+    }
+    val t2 = Thread {
+      try {
+        throttler.bytesPerSecond(bytesPerSecond = 3_000L)
+      } catch (t: Throwable) {
+        failure2 = t
+      }
+    }
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+
+    failure1?.let { throw it }
+    failure2?.let { throw it }
+
+    // Regardless of which thread ran last, maxByteCount must be 50 (not clobbered back to 200).
+    assertThat(throttler.byteCountOrWaitNanos(nowNanos, 1_000L)).isEqualTo(50L)
+  }
+
   /** Take at least the minimum and up to `byteCount` bytes, sleeping once if necessary. */
   private fun take(byteCount: Long): Long {
     val byteCountOrWaitNanos = throttler.byteCountOrWaitNanos(nowNanos, byteCount)
